@@ -48,9 +48,36 @@ def register_and_login(client):
     return registered.json(), login.json()["access_token"]
 
 
+def test_register_stores_height_and_rejects_out_of_range(auth_integration):
+    client, _ = auth_integration
+    for height in (0, 99, 251):
+        rejected = client.post("/api/users/register", json={**ACCOUNT, "height_cm": height})
+        assert rejected.status_code == 422
+    registered = client.post("/api/users/register", json={**ACCOUNT, "height_cm": 175})
+    assert registered.status_code == 201
+    assert registered.json()["height_cm"] == 175
+
+
+def test_optional_age_is_validated_and_persisted(auth_integration):
+    client, factory = auth_integration
+    for age in (-1, 151):
+        assert client.post("/api/users/register", json={**ACCOUNT, "age": age}).status_code == 422
+    registered = client.post("/api/users/register", json={**ACCOUNT, "age": 25})
+    assert registered.status_code == 201
+    assert registered.json()["age"] == 25
+    with factory() as session:
+        assert session.get(User, registered.json()["id"]).age == 25
+    login = client.post("/api/users/login", json={"username": ACCOUNT["username"], "password": ACCOUNT["password"]})
+    headers = {"Authorization": "Bearer " + login.json()["access_token"]}
+    assert client.get("/api/users/me", headers=headers).json()["age"] == 25
+    assert client.put("/api/users/me", headers=headers, json={"age": 151}).status_code == 422
+    assert client.put("/api/users/me", headers=headers, json={"age": None}).json()["age"] is None
+
+
 def test_complete_auth_flow_and_persisted_profile(auth_integration):
     client, factory = auth_integration
     registered, token = register_and_login(client)
+    assert registered["age"] is None
     headers = {"Authorization": "Bearer " + token}
     with factory() as session:
         stored = session.get(User, registered["id"])

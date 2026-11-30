@@ -2,9 +2,15 @@ package com.runtrack.data.weather
 
 import java.time.Instant
 
-data class WeatherCity(val id: String, val name: String, val latitude: Double, val longitude: Double)
+data class WeatherCity(
+    val id: String,
+    val name: String,
+    val latitude: Double,
+    val longitude: Double,
+    val isCurrentLocation: Boolean = false
+)
 
-/** Public city-centre coordinates, never a device location. */
+/** Public city-centre coordinates used when the device location is unavailable or not chosen. */
 val weatherCities = listOf(
     WeatherCity("seoul", "서울", 37.5665, 126.9780),
     WeatherCity("busan", "부산", 35.1796, 129.0756),

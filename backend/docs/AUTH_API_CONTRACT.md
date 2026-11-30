@@ -19,7 +19,7 @@ README의 경로와 기존 사용자 모델·스키마를 기준으로 정리한
 
 - UserCreate 필수: username, email, password (문자열).
 - UserLogin 필수: username, password (문자열).
-- 회원가입 선택: weight_kg(float), height_cm(int), foot_size(str),
+- 회원가입 선택: weight_kg(float), height_cm(int, 100~250), age(int, 0~150), foot_size(str),
   foot_width(str), arch_type(str), running_style(str), budget_won(int),
   preferred_brands(list[str]). 생략하거나 null을 보낼 수 있습니다.
 - UserUpdate: 위 선택 필드만 받습니다. username, email, password 변경은 계약에 없습니다.
@@ -49,6 +49,7 @@ preferred_brands는 DB에 JSON 문자열로 저장하고 응답에서 문자열 
   "email": "runner@example.com",
   "weight_kg": 65.0,
   "height_cm": null,
+  "age": null,
   "foot_size": null,
   "foot_width": null,
   "arch_type": null,

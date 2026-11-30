@@ -1,6 +1,7 @@
 package com.runtrack.service
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -9,13 +10,16 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.os.Binder
+import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
-import com.google.android.gms.location.FusedLocationProviderClient
+import com.google.android.gms.location.LocationAvailability
 import com.google.android.gms.location.LocationCallback
 import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationResult
@@ -23,231 +27,172 @@ import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.runtrack.MainActivity
 import com.runtrack.R
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import timber.log.Timber
-import java.util.Date
+import com.runtrack.ui.RoutePoint
+import com.runtrack.ui.RunningRoute
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
-/**
- * GPS 위치 추적 Foreground Service
- * 백그라운드에서 실시간 GPS 위치를 수집하고 저장합니다.
- */
-class LocationTrackingService : Service() {
-    
-    companion object {
-        const val CHANNEL_ID = "location_tracking_channel"
-        const val NOTIFICATION_ID = 1
-        const val ACTION_START = "action_start"
-        const val ACTION_STOP = "action_stop"
-        const val EXTRA_RUNNING_RECORD_ID = "running_record_id"
-    }
-    
-    private val binder = LocalBinder()
-    private lateinit var fusedLocationClient: FusedLocationProviderClient
-    private lateinit var locationCallback: LocationCallback
-    private var isTracking = false
-    private var currentRunningRecordId: Int? = null
-    
-    // GPS 콜백 리스너
-    private var locationListener: ((latitude: Double, longitude: Double, altitude: Double?, speed: Float?, accuracy: Float?) -> Unit)? = null
-    
-    // 수집된 위치 데이터 (배치 업로드용)
-    private val locationBuffer = mutableListOf<LocationPoint>()
-    private val BUFFER_SIZE = 20  // 20개씩 모아서 업로드
-    
-    data class LocationPoint(
-        val latitude: Double,
-        val longitude: Double,
-        val altitude: Double?,
-        val speed: Float?,
-        val accuracy: Float?,
-        val bearing: Float?,
-        val timestamp: Long
-    )
-    
-    inner class LocalBinder : Binder() {
-        fun getService(): LocationTrackingService = this@LocationTrackingService
-    }
-    
-    override fun onCreate() {
-        super.onCreate()
-        Timber.d("LocationTrackingService onCreate")
-        fusedLocationClient = LocationServices.getFusedLocationProviderClient(this)
-        setupLocationCallback()
-    }
-    
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        Timber.d("LocationTrackingService onStartCommand")
-        
-        when (intent?.action) {
-            ACTION_START -> {
-                currentRunningRecordId = intent.getIntExtra(EXTRA_RUNNING_RECORD_ID, -1)
-                if (currentRunningRecordId != -1) {
-                    startLocationTracking()
-                }
-            }
-            ACTION_STOP -> {
-                stopLocationTracking()
-            }
-        }
-        
-        // 포어그라운드 알림 표시
-        startForeground(NOTIFICATION_ID, createNotification())
-        
-        return START_STICKY
-    }
-    
-    override fun onBind(intent: Intent?): IBinder {
-        return binder
-    }
-    
-    private fun setupLocationCallback() {
-        locationCallback = object : LocationCallback() {
-            override fun onLocationResult(locationResult: LocationResult) {
-                super.onLocationResult(locationResult)
-                
-                for (location in locationResult.locations) {
-                    Timber.d(
-                        "위치 수신: Lat=${location.latitude}, Lon=${location.longitude}, " +
-                        "Alt=${location.altitude}, Speed=${location.speed}, Accuracy=${location.accuracy}"
-                    )
-                    
-                    // 콜백 리스너에 전달
-                    locationListener?.invoke(
-                        location.latitude,
-                        location.longitude,
-                        if (location.hasAltitude()) location.altitude else null,
-                        if (location.hasSpeed()) location.speed else null,
-                        location.accuracy
-                    )
-                    
-                    // 버퍼에 추가
-                    addLocationToBuffer(location)
-                }
-            }
-        }
-    }
-    
-    private fun addLocationToBuffer(location: android.location.Location) {
-        locationBuffer.add(
-            LocationPoint(
-                latitude = location.latitude,
-                longitude = location.longitude,
-                altitude = if (location.hasAltitude()) location.altitude else null,
-                speed = if (location.hasSpeed()) location.speed else null,
-                accuracy = location.accuracy,
-                bearing = if (location.hasBearing()) location.bearing else null,
-                timestamp = location.time
-            )
-        )
-        
-        // 버퍼가 가득 차면 업로드
-        if (locationBuffer.size >= BUFFER_SIZE) {
-            uploadLocationBatch()
-        }
-    }
-    
-    private fun uploadLocationBatch() {
-        if (locationBuffer.isEmpty() || currentRunningRecordId == null) return
-        
-        Timber.d("위치 데이터 배치 업로드: ${locationBuffer.size}개 포인트")
-        
-        // 코루틴에서 API 호출
-        CoroutineScope(Dispatchers.IO).launch {
-            try {
-                // TODO: Retrofit을 통해 API에 업로드
-                // val response = apiService.addGpsPointsBatch(
-                //     runningRecordId = currentRunningRecordId!!,
-                //     gpsPoints = locationBuffer.map { ... }
-                // )
-                
-                locationBuffer.clear()
-                Timber.d("위치 데이터 업로드 완료")
-            } catch (e: Exception) {
-                Timber.e(e, "위치 데이터 업로드 실패")
-            }
-        }
-    }
-    
-    private fun startLocationTracking() {
-        if (isTracking) return
-        
-        Timber.d("GPS 추적 시작")
-        isTracking = true
-        
-        // 위치 요청 설정
-        val locationRequest = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 1000L)
-            .setMinUpdateDistanceMeters(5f)  // 5미터 이동 또는
-            .setMaxUpdateDelayMillis(2000L)  // 최대 2초마다 업데이트
-            .build()
-        
+internal enum class TrackingPhase { STOPPED, STARTING, ACTIVE, ERROR }
+internal data class TrackingStatus(val sessionId: String? = null, val phase: TrackingPhase = TrackingPhase.STOPPED, val message: String? = null)
+
+internal object RunningTracking {
+    val route = RunningRoute()
+    private val mutable = MutableStateFlow(TrackingStatus())
+    val status = mutable.asStateFlow()
+
+    fun start(context: Context, sessionId: String) {
+        route.start(sessionId)
+        if (mutable.value.sessionId == sessionId && mutable.value.phase in listOf(TrackingPhase.STARTING, TrackingPhase.ACTIVE)) return
+        mutable.value = TrackingStatus(sessionId, TrackingPhase.STARTING)
         try {
-            if (ContextCompat.checkSelfPermission(
-                    this,
-                    Manifest.permission.ACCESS_FINE_LOCATION
-                ) == PackageManager.PERMISSION_GRANTED
-            ) {
-                fusedLocationClient.requestLocationUpdates(
-                    locationRequest,
-                    locationCallback,
-                    Looper.getMainLooper()
-                )
-                
-                Timber.d("위치 업데이트 요청 성공")
-            } else {
-                Timber.e("위치 권한 없음")
+            ContextCompat.startForegroundService(context, Intent(context, LocationTrackingService::class.java)
+                .putExtra(LocationTrackingService.SESSION_ID, sessionId))
+        } catch (error: IllegalStateException) {
+            Log.e("RunTrackLocation", "Could not start location service", error)
+            fail(sessionId, "위치 추적을 시작하지 못했어요. 앱을 연 상태에서 다시 시도해 주세요.")
+        } catch (error: SecurityException) {
+            Log.e("RunTrackLocation", "Location permission is missing", error)
+            fail(sessionId, "정확한 위치 권한을 확인해 주세요.")
+        }
+    }
+
+    fun update(sessionId: String, phase: TrackingPhase, message: String? = null) {
+        if (mutable.value.sessionId == sessionId) mutable.value = TrackingStatus(sessionId, phase, message)
+    }
+
+    fun fail(sessionId: String, message: String) {
+        if (mutable.value.sessionId != sessionId) return
+        route.pause()
+        update(sessionId, TrackingPhase.ERROR, message)
+    }
+
+    fun stop(context: Context) {
+        mutable.value = TrackingStatus()
+        context.stopService(Intent(context, LocationTrackingService::class.java))
+        route.clear()
+    }
+}
+
+class LocationTrackingService : Service() {
+    companion object {
+        internal const val SESSION_ID = "session_id"
+        private const val CHANNEL_ID = "runtrack_location"
+        private const val NOTIFICATION_ID = 101
+    }
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val client by lazy { LocationServices.getFusedLocationProviderClient(this) }
+    private var sessionId: String? = null
+    private var lastFixAt = 0L
+    private var requestStartedAt = 0L
+
+    private val watchdog = object : Runnable {
+        override fun run() {
+            val id = sessionId ?: return
+            if (SystemClock.elapsedRealtime() - lastFixAt > 30_000) {
+                RunningTracking.route.pause()
+                RunningTracking.update(id, TrackingPhase.ACTIVE, "GPS 신호가 약해 일부 거리가 누락될 수 있어요.")
             }
-        } catch (e: Exception) {
-            Timber.e(e, "위치 추적 시작 실패")
+            handler.postDelayed(this, 10_000)
         }
     }
-    
-    private fun stopLocationTracking() {
-        if (!isTracking) return
-        
-        Timber.d("GPS 추적 중지")
-        isTracking = false
-        
-        fusedLocationClient.removeLocationUpdates(locationCallback)
-        
-        // 남은 데이터 업로드
-        uploadLocationBatch()
-        
-        // 서비스 종료
-        stopSelf()
+    private val callback = object : LocationCallback() {
+        override fun onLocationAvailability(availability: LocationAvailability) {
+            val id = sessionId ?: return
+            if (!availability.isLocationAvailable) {
+                RunningTracking.route.pause()
+                RunningTracking.update(id, TrackingPhase.ACTIVE, "GPS 신호를 기다리고 있어요. 일부 거리가 누락될 수 있어요.")
+            }
+        }
+
+        override fun onLocationResult(result: LocationResult) {
+            val id = sessionId ?: return
+            for (location in result.locations) {
+                if (location.elapsedRealtimeNanos < requestStartedAt || !location.hasAccuracy()) continue
+                val accepted = RunningTracking.route.add(RoutePoint(
+                    location.latitude, location.longitude, location.elapsedRealtimeNanos / 1_000_000, location.accuracy
+                ))
+                if (accepted) {
+                    lastFixAt = SystemClock.elapsedRealtime()
+                    RunningTracking.update(id, TrackingPhase.ACTIVE)
+                }
+            }
+        }
     }
-    
-    fun setLocationListener(listener: (latitude: Double, longitude: Double, altitude: Double?, speed: Float?, accuracy: Float?) -> Unit) {
-        locationListener = listener
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    @SuppressLint("MissingPermission")
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val id = intent?.getStringExtra(SESSION_ID)
+        if (id == null || RunningTracking.status.value.sessionId != id) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        if (sessionId == id) return START_NOT_STICKY
+        sessionId = id
+        try {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+                throw SecurityException("Precise location permission is required")
+            }
+            val notification = createNotification()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+            requestStartedAt = SystemClock.elapsedRealtimeNanos()
+            lastFixAt = SystemClock.elapsedRealtime()
+            val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 2_000L)
+                .setMinUpdateIntervalMillis(1_000L)
+                .build()
+            client.requestLocationUpdates(request, callback, Looper.getMainLooper())
+                .addOnSuccessListener {
+                    if (sessionId == id) RunningTracking.update(id, TrackingPhase.ACTIVE)
+                }
+                .addOnFailureListener { error ->
+                    Log.e("RunTrackLocation", "Could not request location updates", error)
+                    RunningTracking.fail(id, "위치 추적을 시작하지 못했어요. 위치 설정을 확인해 주세요.")
+                    stopSelf()
+                }
+            handler.postDelayed(watchdog, 10_000)
+        } catch (error: SecurityException) {
+            Log.e("RunTrackLocation", "Location permission is missing", error)
+            RunningTracking.fail(id, "정확한 위치 권한을 확인해 주세요.")
+            stopSelf()
+        } catch (error: IllegalStateException) {
+            Log.e("RunTrackLocation", "Could not start location service", error)
+            RunningTracking.fail(id, "위치 추적을 시작하지 못했어요. 앱을 연 상태에서 다시 시도해 주세요.")
+            stopSelf()
+        }
+        return START_NOT_STICKY
     }
-    
-    fun getCurrentRunningRecordId(): Int? = currentRunningRecordId
-    
-    fun isTrackingActive(): Boolean = isTracking
-    
+
+    override fun onDestroy() {
+        handler.removeCallbacks(watchdog)
+        client.removeLocationUpdates(callback)
+        sessionId?.let { id ->
+            if (RunningTracking.status.value.sessionId == id &&
+                RunningTracking.status.value.phase in listOf(TrackingPhase.STARTING, TrackingPhase.ACTIVE)) {
+                RunningTracking.fail(id, "위치 추적이 중단됐어요. 앱에서 다시 시작해 주세요.")
+            }
+        }
+        sessionId = null
+        super.onDestroy()
+    }
+
     private fun createNotification(): Notification {
-        // Notification Channel 생성 (Android 8.0+)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                "GPS 위치 추적",
-                NotificationManager.IMPORTANCE_DEFAULT
-            )
-            channel.description = "러닝 중 GPS 위치를 추적합니다."
-            
-            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            manager.createNotificationChannel(channel)
+            val channel = NotificationChannel(CHANNEL_ID, "러닝 위치 추적", NotificationManager.IMPORTANCE_LOW)
+            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
-        
-        val intent = Intent(this, MainActivity::class.java)
-        val pendingIntent = PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT)
-        
+        val pending = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("RunTrack 위치 추적")
-            .setContentText("러닝 중 GPS 위치를 추적합니다.")
+            .setContentTitle("RunTrack 러닝 기록 중")
+            .setContentText("이동 거리와 경로를 측정하고 있어요.")
             .setSmallIcon(R.drawable.ic_launcher)
-            .setContentIntent(pendingIntent)
+            .setContentIntent(pending)
             .setOngoing(true)
             .build()
     }

@@ -10,7 +10,7 @@ class LocalAdminTrackRepository(private val store: TrackSnapshotStore) : TrackRe
     override suspend fun load() = store.load()
 
     override suspend fun startSession(shoeId: String?): ActiveRunSession = activeSession ?: ActiveRunSession(
-        UUID.randomUUID().toString(), LocalDateTime.now().withSecond(0).withNano(0).toString(), shoeId
+        UUID.randomUUID().toString(), LocalDateTime.now().toString(), shoeId
     ).also { activeSession = it }
 
     override suspend fun finishSession(

@@ -10,7 +10,7 @@ class AuthRepository(private val service: UserService = RetrofitClient.userServi
         ApiSession.start(token, user)
     }
 
-    suspend fun register(username: String, password: String, email: String, weight: Float) {
-        service.register(RegisterRequest(username, email, password, weightKg = weight)).requiredBody()
+    suspend fun register(username: String, password: String, email: String, height: Int?, weight: Float?, age: Int?) {
+        service.register(RegisterRequest(username, email, password, weightKg = weight, heightCm = height, age = age)).requiredBody()
     }
 }

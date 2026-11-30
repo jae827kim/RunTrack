@@ -1,5 +1,8 @@
 package com.runtrack.ui
 
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -31,25 +34,33 @@ import java.util.Locale
 internal fun HomeWeather(model: WeatherViewModel = viewModel()) {
     val state by model.state.collectAsStateWithLifecycle()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(model) { model.refresh() }
+    val permissions = arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION)
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        if (result.values.any { it }) model.selectCurrentLocation() else model.refresh()
+    }
+    val useCurrentLocation = {
+        if (model.hasLocationPermission()) model.selectCurrentLocation() else permissionLauncher.launch(permissions)
+    }
+    LaunchedEffect(model) { if (model.shouldOfferGps()) useCurrentLocation() else model.refresh() }
     DisposableEffect(lifecycle, model) {
         val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) model.refresh() }
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
-    WeatherCard(state, model::select) { model.refresh(force = true) }
+    WeatherCard(state, model::select, { model.refresh(force = true) }, useCurrentLocation)
 }
 
 @Composable
-internal fun WeatherCard(state: WeatherState, select: (WeatherCity) -> Unit, refresh: () -> Unit) {
+internal fun WeatherCard(state: WeatherState, select: (WeatherCity) -> Unit, refresh: () -> Unit, useCurrentLocation: () -> Unit = {}) {
     var choosingCity by remember { mutableStateOf(false) }
     val uri = LocalUriHandler.current
+    val placeName = if (state.useGps) state.city.takeIf { it.isCurrentLocation }?.name ?: "현재 위치" else state.city.name
     RunTrackCard(Modifier.testTag("weatherCard")) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("날씨", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             TextButton(onClick = { choosingCity = true }, modifier = Modifier.testTag("weatherCity")) {
-                Icon(Icons.Outlined.LocationOn, null, Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp)); Text(state.city.name)
+                Icon(if (state.useGps) Icons.Outlined.MyLocation else Icons.Outlined.LocationOn, null, Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp)); Text(placeName)
                 Icon(Icons.Outlined.ExpandMore, null, Modifier.size(16.dp))
             }
             IconButton(onClick = refresh, enabled = !state.loading, modifier = Modifier.testTag("weatherRefresh")) {
@@ -59,7 +70,7 @@ internal fun WeatherCard(state: WeatherState, select: (WeatherCity) -> Unit, ref
         }
         val data = state.data?.takeIf { it.city == state.city }
         if (data == null) {
-            Text(if (state.error != null) "날씨를 불러오지 못했어요." else "${state.city.name} 날씨를 불러오고 있어요.",
+            Text(if (state.error != null) "날씨를 불러오지 못했어요." else "$placeName 날씨를 불러오고 있어요.",
                 style = MaterialTheme.typography.bodyMedium, color = RunTrackColors.Muted)
             state.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
         } else {
@@ -70,7 +81,7 @@ internal fun WeatherCard(state: WeatherState, select: (WeatherCity) -> Unit, ref
                     Text(weatherDescription(data.weatherCode), style = MaterialTheme.typography.bodyMedium)
                 }
                 Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("선택한 도시 기준", style = MaterialTheme.typography.bodySmall, color = RunTrackColors.Muted)
+                    Text(if (state.useGps) "현재 위치 기준" else "선택한 도시 기준", style = MaterialTheme.typography.bodySmall, color = RunTrackColors.Muted)
                     Text("체감 ${weatherNumber(data.feelsLikeC, "°C")}", style = MaterialTheme.typography.bodyMedium, color = RunTrackColors.Muted)
                 }
             }
@@ -100,11 +111,18 @@ internal fun WeatherCard(state: WeatherState, select: (WeatherCity) -> Unit, ref
     if (choosingCity) AlertDialog(onDismissRequest = { choosingCity = false }, title = { Text("날씨 도시 선택") },
         text = { Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
             Text("선택한 도시의 중심 지역 기준으로 표시해요.", style = MaterialTheme.typography.bodySmall, color = RunTrackColors.Muted)
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.RadioButton) {
+                choosingCity = false; useCurrentLocation()
+            }.testTag("weatherCurrentLocation"), verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(selected = state.useGps, onClick = null)
+                Icon(Icons.Outlined.MyLocation, null, Modifier.padding(horizontal = 8.dp).size(18.dp), tint = RunTrackColors.Accent)
+                Text("현재 위치 (GPS)", style = MaterialTheme.typography.bodyLarge)
+            }
             weatherCities.forEach { city ->
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.RadioButton) {
                     choosingCity = false; select(city)
                 }.testTag("weatherCity_${city.id}"), verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = city == state.city, onClick = null)
+                    RadioButton(selected = !state.useGps && city == state.city, onClick = null)
                     Text(city.name, style = MaterialTheme.typography.bodyLarge)
                 }
             }

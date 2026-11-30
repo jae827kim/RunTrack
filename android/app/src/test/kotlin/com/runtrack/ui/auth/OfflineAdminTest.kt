@@ -46,4 +46,13 @@ class OfflineAdminTest {
         assertFalse(ApiSession.state.value!!.isOfflineAdmin)
         assertEquals("server-token", ApiSession.token())
     }
+
+    @Test fun trackOwnerSurvivesRecreationButIsReplacedForAnotherSession() {
+        val model = AuthViewModel(AuthRepository(forbiddenService))
+        val owner = model.trackOwner("first")
+        assertSame(owner, model.trackOwner("first"))
+        assertNotSame(owner, model.trackOwner("second"))
+        model.signOut()
+        assertNotSame(owner, model.trackOwner("first"))
+    }
 }

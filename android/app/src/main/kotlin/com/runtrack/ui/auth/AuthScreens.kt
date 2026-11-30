@@ -32,8 +32,6 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -51,17 +49,17 @@ import com.runtrack.ui.theme.RunTrackColors
 import com.runtrack.data.local.LocalTrackStore
 import com.runtrack.data.repository.LocalAdminTrackRepository
 import com.runtrack.data.repository.RemoteTrackRepository
+import com.runtrack.service.RunningTracking
 
 @Composable
 fun RunTrackEntry(model: AuthViewModel = viewModel()) {
     val session by model.session.collectAsStateWithLifecycle()
+    LaunchedEffect(session?.instanceId) { if (session == null) model.clearTrackOwner() }
     when {
         session != null -> {
             val signedIn = session!!
             val context = LocalContext.current.applicationContext
-            val owner = remember(signedIn.instanceId) { object : ViewModelStoreOwner {
-                override val viewModelStore = ViewModelStore()
-            } }
+            val owner = remember(signedIn.instanceId) { model.trackOwner(signedIn.instanceId) }
             val factory = remember(signedIn.instanceId) {
                 val repository = if (signedIn.isOfflineAdmin)
                     LocalAdminTrackRepository(LocalTrackStore(context, LocalAdminTrackRepository.PREFERENCES_NAME))
@@ -70,11 +68,10 @@ fun RunTrackEntry(model: AuthViewModel = viewModel()) {
                     @Suppress("UNCHECKED_CAST")
                     override fun <T : ViewModel> create(modelClass: Class<T>): T {
                         require(modelClass == TrackViewModel::class.java)
-                        return TrackViewModel(repository) as T
+                        return TrackViewModel(repository) { RunningTracking.stop(context) } as T
                     }
                 }
             }
-            DisposableEffect(owner) { onDispose { owner.viewModelStore.clear() } }
             key(signedIn.instanceId) {
                 TrackApp(vm = viewModel(viewModelStoreOwner = owner, factory = factory), onLogout = model::signOut,
                     isOfflineAdmin = signedIn.isOfflineAdmin)
@@ -146,18 +143,20 @@ fun SignupScreen(busy: Boolean = false, serverError: String? = null, onBack: () 
     var password by remember { mutableStateOf("") }
     var confirmation by remember { mutableStateOf("") }
     var email by rememberSaveable { mutableStateOf("") }
+    var height by rememberSaveable { mutableStateOf("") }
     var weight by rememberSaveable { mutableStateOf("") }
+    var age by rememberSaveable { mutableStateOf("") }
     var submitted by remember { mutableStateOf(false) }
     fun validate(input: SignupInput) = AuthValidation.signup(input).toMutableMap().apply {
         if (OfflineAdminAccount.isReserved(input.username)) put("username", "이미 사용 중인 아이디입니다.")
     }
-    val errors = if (submitted) validate(SignupInput(username, password, confirmation, email, weight)) else emptyMap()
+    val errors = if (submitted) validate(SignupInput(username, password, confirmation, email, height, weight, age)) else emptyMap()
     val focus = LocalFocusManager.current
-    val requests = remember { listOf("username", "password", "confirmation", "email", "weight").associateWith { FocusRequester() } }
+    val requests = remember { listOf("username", "password", "confirmation", "email", "height", "weight", "age").associateWith { FocusRequester() } }
     val submit: () -> Unit = {
         if (!busy) {
         submitted = true
-        val input = SignupInput(username, password, confirmation, email, weight)
+        val input = SignupInput(username, password, confirmation, email, height, weight, age)
         val result = validate(input)
         if (result.isEmpty()) {
             focus.clearFocus(); onComplete(input)
@@ -183,7 +182,9 @@ fun SignupScreen(busy: Boolean = false, serverError: String? = null, onBack: () 
                 SignupField("비밀번호", password, { password = it }, "8자 이상 입력", "signupPassword", errors["password"], requests.getValue("password"), password = true, enabled = !busy)
                 SignupField("비밀번호 확인", confirmation, { confirmation = it }, "", "signupConfirmation", errors["confirmation"], requests.getValue("confirmation"), password = true, enabled = !busy)
                 SignupField("이메일", email, { email = it }, "runner@example.com", "signupEmail", errors["email"], requests.getValue("email"), keyboard = KeyboardType.Email, enabled = !busy)
-                SignupField("체중 (kg, 숫자만)", weight, { weight = it }, "예: 70.5", "signupWeight", errors["weight"], requests.getValue("weight"), keyboard = KeyboardType.Decimal, ime = ImeAction.Done, done = submit, enabled = !busy)
+                SignupField("키 (선택, cm)", height, { height = it }, "예: 175", "signupHeight", errors["height"], requests.getValue("height"), keyboard = KeyboardType.Number, enabled = !busy)
+                SignupField("체중 (선택, kg)", weight, { weight = it }, "예: 70.5", "signupWeight", errors["weight"], requests.getValue("weight"), keyboard = KeyboardType.Decimal, enabled = !busy)
+                SignupField("나이 (선택)", age, { age = it }, "예: 25", "signupAge", errors["age"], requests.getValue("age"), keyboard = KeyboardType.Number, ime = ImeAction.Done, done = submit, enabled = !busy)
             }
         }
         Surface(shadowElevation = 6.dp, color = RunTrackColors.Surface) {

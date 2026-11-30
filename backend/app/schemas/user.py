@@ -18,6 +18,7 @@ class UserBase(BaseModel):
     email: str
     weight_kg: Optional[float] = None
     height_cm: Optional[int] = None
+    age: Optional[int] = Field(default=None, ge=0, le=150)
     foot_size: Optional[str] = None
     foot_width: Optional[str] = None
     arch_type: Optional[str] = None
@@ -32,6 +33,7 @@ class UserBase(BaseModel):
 
 class UserCreate(UserBase):
     password: str
+    height_cm: Optional[int] = Field(default=None, ge=100, le=250)
 
     @field_validator("password")
     @classmethod
@@ -42,7 +44,8 @@ class UserUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     weight_kg: Optional[float] = None
-    height_cm: Optional[int] = None
+    height_cm: Optional[int] = Field(default=None, ge=100, le=250)
+    age: Optional[int] = Field(default=None, ge=0, le=150)
     foot_size: Optional[str] = None
     foot_width: Optional[str] = None
     arch_type: Optional[str] = None

@@ -20,6 +20,18 @@ Android Studio의 기본 Run(Debug)에서 아이디 `admin`, 비밀번호 `admin
 
    필요한 패키지를 처음 한 번 설치하고 별도 `.local-api/runtrack-dev.sqlite3` DB와 개발용 서명 키를 만든다. 기존 백엔드 `.env` 또는 팀의 서버 DB를 변경하지 않는다. 이 폴더는 Git에서 제외되어 있다. 서버를 다시 시작해도 로컬 계정과 기록은 유지된다.
 
+   기존 로컬 DB에 나이 컬럼이 없다면 서버를 중지하고 DB를 백업한 뒤, 프로젝트 루트에서 아래 마이그레이션을 실행한다. 기존 사용자의 나이는 비어 있는 상태로 유지된다.
+
+   ```powershell
+   $previousDatabaseUrl = $env:DATABASE_URL
+   $env:DATABASE_URL = 'sqlite:///' + (Join-Path (Get-Location) '.local-api\runtrack-dev.sqlite3').Replace('\', '/')
+   Push-Location backend
+   try { & ..\.local-api\venv\Scripts\python.exe -m app.migrate_user_age } finally {
+       Pop-Location
+       if ($null -eq $previousDatabaseUrl) { Remove-Item Env:DATABASE_URL } else { $env:DATABASE_URL = $previousDatabaseUrl }
+   }
+   ```
+
 2. PC에서 `http://127.0.0.1:8000/docs` 또는 `/health` 응답을 확인한다.
 3. Android Studio에서 `C:\2026_2_RunTrack\android`를 열고 Android Emulator로 Run한다.
 4. 일반 계정은 앱에서 이메일을 포함해 회원가입한 뒤 로그인한다. 등록한 서버 계정의 비밀번호를 확인한다.
@@ -42,13 +54,15 @@ HTTP 허용은 debug 빌드의 `10.0.2.2`, `127.0.0.1`, `localhost`로 한정했
 
 ## 현재 연결한 기능
 
-- 회원가입 `POST /api/users/register`, 로그인 `POST /api/users/login`, 내 정보 `GET /api/users/me`.
+- 회원가입 `POST /api/users/register` (키·체중·나이는 선택), 로그인 `POST /api/users/login`, 내 정보 `GET /api/users/me`. 나이는 입력 당시의 숫자로 저장되며 생일에 자동 갱신되지 않는다.
 - 로그인 토큰을 보호된 API에 Bearer 헤더로 전달. 만료 또는 401이면 로그인으로 복귀한다.
 - 비밀번호와 토큰은 앱 설정·기록 파일에 저장하지 않는다. 새 앱 프로세스에서는 다시 로그인하고 화면 회전에서는 로그인 상태를 유지한다.
 - 신발 목록·등록·편집·삭제 및 서버 누적 거리·횟수 표시.
 - 수동 러닝 기록 목록·등록·편집·삭제. 모든 페이지를 조회해 주간 요약·최근 기록을 계산한다.
 - 러닝 입력은 기기의 실제 시간대를 붙여 보내고, 서버의 UTC 응답은 기기 시각으로 변환한다.
 - 저장 완료 후 서버를 다시 조회한다. 저장 응답 이후 조회만 실패했다면 저장 실패로 안내하거나 같은 POST를 자동 재시도하지 않는다.
+- 러닝 중 정확한 위치 권한을 허용하면 위치 포그라운드 서비스가 화면이 꺼져도 경로와 거리를 측정한다. 홈 화면에 위치·경로·거리·시간 및 페이스(시간 ÷ 거리)를 표시한다. GPS가 불안정하거나 추적이 끊긴 구간은 누락될 수 있으며, 종료 화면에서 측정 거리를 확인·수정해 저장한다. 경로 자체는 메모리에만 유지되며 서버에 저장되지 않는다. 서비스나 앱 프로세스가 종료되면 경로는 복구되지 않는다. 서버에는 시간이 정수 분 단위로 저장돼 기록의 페이스는 실시간 페이스와 다를 수 있다.
+- 일반 계정의 서버 로그인 토큰은 30분 후 만료된다. 만료 후 API 요청으로 로그인 화면에 돌아가면 진행 중인 러닝의 메모리 상태와 측정 거리가 사라질 수 있으므로 장시간 러닝 기록에는 주의해야 한다.
 - 조회는 끊긴 유휴 연결을 복구할 수 있다. 저장·수정·삭제는 새 연결을 사용하고 자동 재전송하지 않아 중복 생성을 방지한다.
 - 로그아웃 시 화면 ViewModel과 계정 데이터를 분리한다. 기기에 남아 있는 과거 체험용 기록은 자동 업로드하지 않는다.
 

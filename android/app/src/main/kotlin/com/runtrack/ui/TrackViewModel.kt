@@ -20,7 +20,10 @@ data class TrackState(
     val activeSession: ActiveRunSession? = null
 )
 
-class TrackViewModel(private val repository: TrackRepository = RemoteTrackRepository()) : ViewModel() {
+class TrackViewModel(
+    private val repository: TrackRepository = RemoteTrackRepository(),
+    private val stopTracking: () -> Unit = {}
+) : ViewModel() {
     private val mutation = Mutex()
     private val mutable = MutableStateFlow(TrackState())
     val state = mutable.asStateFlow()
@@ -30,7 +33,7 @@ class TrackViewModel(private val repository: TrackRepository = RemoteTrackReposi
         if (mutable.value.saving) return@launch
         mutation.withLock {
         mutable.value = mutable.value.copy(loading = true, error = null)
-        try { mutable.value = TrackState(data = repository.load(), loading = false) }
+        try { mutable.value = mutable.value.copy(data = repository.load(), loading = false, loadFailed = false) }
         catch (cancelled: CancellationException) { throw cancelled }
         catch (error: Exception) { mutable.value = mutable.value.copy(loading = false, loadFailed = true, error = error.userMessage()) }
         }
@@ -79,7 +82,7 @@ class TrackViewModel(private val repository: TrackRepository = RemoteTrackReposi
                     stored = true
                     done()
                     mutable.value = mutable.value.copy(saving = false, loading = true)
-                    mutable.value = TrackState(data = repository.load(), loading = false)
+                    mutable.value = mutable.value.copy(data = repository.load(), loading = false, loadFailed = false, error = null)
                 } catch (cancelled: CancellationException) { throw cancelled }
                 catch (error: Exception) {
                     if (com.runtrack.BuildConfig.DEBUG) android.util.Log.e("RunTrackApi",
@@ -93,7 +96,12 @@ class TrackViewModel(private val repository: TrackRepository = RemoteTrackReposi
                             else -> error.userMessage()
                         })
                 }
+
             }
         }
+    }
+
+    override fun onCleared() {
+        stopTracking()
     }
 }

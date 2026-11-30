@@ -44,6 +44,21 @@ class RemoteApiTest {
         assertEquals(1, ApiSession.state.value!!.user.id)
     }
 
+    @Test fun registrationSendsOptionalBodyMeasurementsWhenPresent() = runBlocking {
+        reply(profile)
+        AuthRepository(users).register("runner", "test-pass", "runner@example.com", null, 70.5f, 25)
+        val body = JsonParser.parseString(request().body.readUtf8()).asJsonObject
+        assertTrue(body.get("height_cm").isJsonNull)
+        assertEquals(70.5, body.get("weight_kg").asDouble, 0.00001)
+        assertEquals(25, body.get("age").asInt)
+        reply(profile)
+        AuthRepository(users).register("runner", "test-pass", "runner@example.com", 175, null, null)
+        val other = JsonParser.parseString(request().body.readUtf8()).asJsonObject
+        assertEquals(175, other.get("height_cm").asInt)
+        assertTrue(other.get("weight_kg").isJsonNull)
+        assertTrue(other.get("age").isJsonNull)
+    }
+
     @Test fun badCredentialsDoNotCreateASession() = runBlocking {
         reply("""{"detail":"Invalid username or password"}""", 401)
         try { AuthRepository(users).login("runner", "wrong"); fail("Expected rejection") }

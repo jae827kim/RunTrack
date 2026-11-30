@@ -20,6 +20,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
@@ -29,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.runtrack.ui.theme.RunTrackColors
+import com.runtrack.service.RunningTracking
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.ui.graphics.ColorFilter
@@ -56,6 +58,10 @@ fun TrackApp(vm: TrackViewModel = viewModel(), onLogout: (() -> Unit)? = null, i
     var removeRun by rememberSaveable { mutableStateOf<String?>(null) }
     var finishSessionId by rememberSaveable { mutableStateOf<String?>(null) }
     var settings by remember { mutableStateOf(false) }
+    val activeSessionId = state.activeSession?.sessionId
+    val context = LocalContext.current
+    LaunchedEffect(activeSessionId) { if (activeSessionId == null) RunningTracking.stop(context) }
+    val runningLocation = activeSessionId?.let { runningLocation(it) }
     fun navigate(destination: String, id: String? = null) { editId = id; screen = destination }
     BackHandler(enabled = screen != "home" || state.saving) {
         if (!state.saving) screen = when (screen) { "shoeEditor" -> "shoes"; "runEditor" -> "runs"; else -> "home" }
@@ -95,6 +101,7 @@ fun TrackApp(vm: TrackViewModel = viewModel(), onLogout: (() -> Unit)? = null, i
                                     add = { navigate("runEditor") },
                                     shoes = state.data.shoes,
                                     activeSession = state.activeSession,
+                                    runningLocation = runningLocation,
                                     onFinishSession = { session ->
                                         finishSessionId = session.sessionId
                                     },
@@ -115,6 +122,8 @@ fun TrackApp(vm: TrackViewModel = viewModel(), onLogout: (() -> Unit)? = null, i
     state.activeSession?.takeIf { it.sessionId == finishSessionId }?.let {
         FinishRunningDialog(
             startTime = it.startTime,
+            measuredDistanceMeters = runningLocation?.route?.distanceMeters ?: 0.0,
+            hasGaps = runningLocation?.route?.hasGaps == true,
             busy = state.saving,
             onDismiss = { finishSessionId = null },
             onConfirm = { distanceKm, notes ->
@@ -141,13 +150,14 @@ fun TrackApp(vm: TrackViewModel = viewModel(), onLogout: (() -> Unit)? = null, i
 }
 
 @Composable
-fun HomeScreen(
+internal fun HomeScreen(
     data: TrackSnapshot,
     onStartSession: (String?) -> Unit,
     settings: () -> Unit,
     add: () -> Unit,
     shoes: List<TrackedShoe> = emptyList(),
     activeSession: ActiveRunSession? = null,
+    runningLocation: RunningLocationState? = null,
     onFinishSession: (ActiveRunSession) -> Unit = {},
     weatherContent: (@Composable () -> Unit)? = null
 ) {
@@ -169,6 +179,7 @@ fun HomeScreen(
         }
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            if (activeSession != null && runningLocation != null) RunningRouteMap(runningLocation)
             Surface(Modifier.fillMaxWidth().testTag("weekDistance"), color = RunTrackColors.SoftAccent, shape = RoundedCornerShape(24.dp)) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -192,7 +203,7 @@ fun HomeScreen(
                 WeeklyMetric("평균 페이스", "${paceText(summary.pace)} /km", Icons.Outlined.Timer,
                     Modifier.weight(1f).testTag("weekPace"))
             }
-            RunningSessionControl(activeSession, shoes, onStartSession, onFinishSession)
+            RunningSessionControl(activeSession, shoes, onStartSession, onFinishSession, runningLocation?.route?.distanceMeters ?: 0.0)
             weatherContent?.invoke()
             Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("최근 러닝 기록 3개", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -221,7 +232,8 @@ private fun RunningSessionControl(
     session: ActiveRunSession?,
     shoes: List<TrackedShoe>,
     onStart: (String?) -> Unit,
-    onFinish: (ActiveRunSession) -> Unit
+    onFinish: (ActiveRunSession) -> Unit,
+    distanceMeters: Double
 ) {
     if (session == null) {
         var selectedShoeId by rememberSaveable { mutableStateOf("") }
@@ -270,6 +282,10 @@ private fun RunningSessionControl(
                 Text("러닝 진행 중", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Text("%02d:%02d:%02d".format(Locale.US, hours, minutes, seconds),
                     Modifier.testTag("runningElapsed"), style = MaterialTheme.typography.headlineSmall)
+                Text("거리: %.2f km".format(Locale.US, distanceMeters / 1000.0),
+                    modifier = Modifier.testTag("runningDistance"))
+                Text("페이스: ${paceText(runningPace(elapsedSeconds, distanceMeters))} /km",
+                    modifier = Modifier.testTag("runningPace"))
             }
             Button(onClick = { onFinish(session) }, modifier = Modifier.testTag("finishRunning")) {
                 Icon(Icons.Outlined.Stop, null)
@@ -283,11 +299,15 @@ private fun RunningSessionControl(
 @Composable
 private fun FinishRunningDialog(
     startTime: String,
+    measuredDistanceMeters: Double,
+    hasGaps: Boolean,
     busy: Boolean,
     onDismiss: () -> Unit,
     onConfirm: (Double, String?) -> Unit
 ) {
-    var distance by remember { mutableStateOf("") }
+    var distance by remember { mutableStateOf(
+        if (measuredDistanceMeters >= 0.1) "%.4f".format(Locale.US, measuredDistanceMeters / 1000.0) else ""
+    ) }
     var notes by remember { mutableStateOf("") }
     var distanceError by remember { mutableStateOf(false) }
     var now by remember(startTime) { mutableStateOf(LocalDateTime.now()) }
@@ -305,11 +325,12 @@ private fun FinishRunningDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("러닝 시간: ${durationMinutes}분")
+                if (hasGaps) Text("GPS가 끊긴 구간은 빠져 있어요. 거리를 확인해 주세요.", color = MaterialTheme.colorScheme.error)
                 OutlinedTextField(
                     value = distance,
                     onValueChange = { distance = it; distanceError = false },
                     modifier = Modifier.fillMaxWidth().testTag("finishDistance"),
-                    label = { Text("거리 (km)") },
+                    label = { Text("거리 (km, 수정 가능)") },
                     isError = distanceError,
                     supportingText = if (distanceError) {{ Text("0보다 큰 거리를 입력해 주세요.") }} else null,
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Decimal),

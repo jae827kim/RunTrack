@@ -422,6 +422,14 @@ docker compose exec db psql -v ON_ERROR_STOP=1 -U runtrack_user -d runtrack -c "
 
 시작 검사는 테이블 이름의 존재 여부를 확인하며 기존 컬럼·제약조건까지 모델과 비교하지는 않는다. 모델 변경을 기존 DB에 반영하려면 별도의 마이그레이션이 필요하다.
 
+기존 사용자 DB에는 나이 필드를 추가해야 한다. 백업을 확인하고 백엔드를 중지한 뒤 다음을 한 번 실행한다. 기존 사용자의 나이는 null로 유지되며 반복 실행해도 된다.
+
+```powershell
+docker compose stop backend
+docker compose run --rm backend python -m app.migrate_user_age
+docker compose up -d backend
+```
+
 기존 DB에 `users`, `shoes`, `running_records`가 있고 `running_sessions`만 없다면 **백업을 확인한 뒤** 기존 스크립트를 실행한다.
 
 ```powershell
