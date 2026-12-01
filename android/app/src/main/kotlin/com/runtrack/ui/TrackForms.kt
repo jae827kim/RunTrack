@@ -68,11 +68,11 @@ fun ShoeEditor(shoe: TrackedShoe?, busy: Boolean, close: () -> Unit, save: (Shoe
 fun RunEditor(run: TrackedRun?, shoes: List<TrackedShoe>, busy: Boolean, close: () -> Unit, save: (RunDraft) -> Unit, serverMode: Boolean = false) {
     var draft by rememberSaveable(run?.id) { mutableStateOf(run?.let(RunDraft::from) ?: RunDraft()) }
     var submitted by rememberSaveable { mutableStateOf(false) }
-    val errors = if (submitted) { if (serverMode) draft.apiErrors(editing = run != null) else draft.errors() } else emptyMap()
+    val errors = if (submitted) { if (serverMode) draft.apiErrors() else draft.errors() } else emptyMap()
     val context = LocalContext.current
     EditorFrame(if (run == null) "러닝 기록 추가" else "러닝 기록 편집", busy, close, {
         submitted = true
-        if ((if (serverMode) draft.apiErrors(editing = run != null) else draft.errors()).isEmpty()) save(draft)
+        if ((if (serverMode) draft.apiErrors() else draft.errors()).isEmpty()) save(draft)
     }) {
         FormSection("기본 기록") {
         PickerField("시작 날짜 · 시간 *", LocalDateTime.parse(draft.startTime).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")), "startTime", errors["startTime"]) {
@@ -88,15 +88,13 @@ fun RunEditor(run: TrackedRun?, shoes: List<TrackedShoe>, busy: Boolean, close: 
         }
         FormSection("러닝 상세") {
         if (!serverMode) FormField("평균 페이스 (분/km, 선택)", draft.pace, { draft = draft.copy(pace = it) }, "예: 6:09", "pace", errors["pace"], KeyboardType.Ascii)
-        FormField("평균 심박수 (bpm, 선택)", draft.heartRate, { draft = draft.copy(heartRate = it) }, "예: 145", "heartRate", errors["heartRate"], KeyboardType.Number,
-            enabled = !serverMode || run == null, helper = if (serverMode && run != null) "현재는 등록할 때만 입력할 수 있어요." else null)
+        FormField("평균 심박수 (bpm, 선택)", draft.heartRate, { draft = draft.copy(heartRate = it) }, "예: 145", "heartRate", errors["heartRate"], KeyboardType.Number)
         if (!serverMode) FormField("칼로리 (kcal, 선택)", draft.calories, { draft = draft.copy(calories = it) }, "예: 320", "calories", errors["calories"], KeyboardType.Decimal)
         ChoiceField("신발 선택 (선택)", shoes.find { it.id == draft.shoeId }?.displayName.orEmpty(), shoes.map { it.displayName }, "runShoe",
             optionKeys = shoes.map { it.id }) { draft = draft.copy(shoeId = it) }
         if (!serverMode) FormField("평균 속도 (km/h, 선택)", draft.speed, { draft = draft.copy(speed = it) }, "예: 9.75", "speed", errors["speed"], KeyboardType.Decimal)
         ChoiceField("러닝 후 평가 (선택)", draft.rating, RunDraft.ratings, "rating") { draft = draft.copy(rating = it) }
-        FormField("기온 (°C, 선택)", draft.temperature, { draft = draft.copy(temperature = it) }, "예: 22", "temperature", errors["temperature"], KeyboardType.Ascii,
-            enabled = !serverMode || run == null, helper = if (serverMode && run != null) "현재는 등록할 때만 입력할 수 있어요." else null)
+        FormField("기온 (°C, 선택)", draft.temperature, { draft = draft.copy(temperature = it) }, "예: 22", "temperature", errors["temperature"], KeyboardType.Ascii)
         }
         FormSection("메모") {
         FormField("메모 (선택)", draft.notes, { draft = draft.copy(notes = it) }, "오늘의 러닝을 기록해보세요", "runNotes", multiline = true)

@@ -46,7 +46,7 @@ data class RunningRecordCreateRequest(
     val avgSpeedKmh: Float? = null,
     val avgHeartRate: Int? = null,
     val elevationGainM: Float? = null,
-    val temperatureC: Float? = null,
+    val temperatureC: Double? = null,
     val feeling: String? = null,
     val notes: String? = null
 )
@@ -63,7 +63,7 @@ data class RunningStatistics(
     val avgElevationGainM: Float? = null
 )
 
-/** Null optional values are serialized so that PUT can explicitly detach a shoe or clear notes. */
+/** Null optional values are serialized so PUT can explicitly clear them. */
 data class RunningRecordUpdateRequest(
     val distanceKm: Double,
     val durationMinutes: Int,
@@ -71,5 +71,7 @@ data class RunningRecordUpdateRequest(
     val endTime: String,
     val shoeId: Int?,
     val feeling: String?,
-    val notes: String?
+    val notes: String?,
+    val avgHeartRate: Int?,
+    val temperatureC: Double?
 )

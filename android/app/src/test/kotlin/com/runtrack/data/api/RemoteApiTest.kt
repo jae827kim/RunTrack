@@ -121,7 +121,7 @@ class RemoteApiTest {
         assertEquals("저녁 러닝", body.get("notes").asString)
     }
 
-    @Test fun editingCanDetachAShoeAndClearNotesWithoutSendingUnsupportedFields() = runBlocking {
+    @Test fun editingCanDetachAShoeAndClearOptionalFields() = runBlocking {
         login(); reply("{}")
         repository.saveRun(RunDraft(startTime = "2026-11-10T07:00", duration = "32", distance = "5.2"), "3")
         val update = request()
@@ -131,7 +131,9 @@ class RemoteApiTest {
         assertTrue(json.get("shoe_id").isJsonNull)
         assertTrue(json.get("notes").isJsonNull)
         assertEquals("2026-11-10T07:32+09:00", json.get("end_time").asString)
-        assertFalse(json.has("calories_burned")); assertFalse(json.has("avg_heart_rate"))
+        assertTrue(json.get("avg_heart_rate").isJsonNull)
+        assertTrue(json.get("temperature_c").isJsonNull)
+        assertFalse(json.has("calories_burned"))
     }
 
     @Test fun createUsesOffsetTimeAndServerSupportedFieldsOnly() = runBlocking {
@@ -166,11 +168,22 @@ class RemoteApiTest {
         assertEquals(1, server.requestCount)
     }
 
-    @Test fun readOnlyMetricsDoNotPreventUpdatingSupportedFields() = runBlocking {
+    @Test fun editingSendsHeartRateAndTemperatureWhileIgnoringReadOnlyMetrics() = runBlocking {
         login(); reply("{}")
-        repository.saveRun(RunDraft(duration = "32", distance = "5.2", pace = "0:00", calories = "-1", heartRate = "0"), "3")
+        repository.saveRun(RunDraft(duration = "32", distance = "5.2", pace = "0:00", calories = "-1",
+            heartRate = "148", temperature = "-2.5"), "3")
         val json = JsonParser.parseString(request().body.readUtf8()).asJsonObject
         assertEquals(32, json.get("duration_minutes").asInt)
-        assertFalse(json.has("calories_burned")); assertFalse(json.has("avg_heart_rate"))
+        assertEquals(148, json.get("avg_heart_rate").asInt)
+        assertEquals(-2.5, json.get("temperature_c").asDouble, 0.00001)
+        assertFalse(json.has("calories_burned"))
+    }
+
+    @Test fun invalidHeartRateAndTemperatureAreRejectedOnEdit() = runBlocking {
+        try {
+            repository.saveRun(RunDraft(duration = "32", distance = "5.2", heartRate = "0", temperature = "NaN"), "3")
+            fail("Expected validation")
+        } catch (_: IllegalArgumentException) { }
+        assertEquals(0, server.requestCount)
     }
 }

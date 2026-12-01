@@ -55,6 +55,8 @@ class RunningRecordUpdate(BaseModel):
     duration_minutes: Optional[int] = Field(default=None, gt=0, le=2147483647)
     start_time: Optional[datetime] = None
     end_time: Optional[datetime] = None
+    avg_heart_rate: Optional[int] = Field(default=None, gt=0, le=2147483647)
+    temperature_c: Optional[float] = None
     feeling: Optional[str] = None
     notes: Optional[str] = None
 

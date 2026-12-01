@@ -88,6 +88,26 @@ def test_unassigned_run_and_detach_shoe(runs):
     assert client.delete(path, headers=headers).status_code == 204
 
 
+def test_update_optional_heart_rate_and_temperature(runs):
+    client, _, headers, _, _, _ = runs
+    record = client.post("/api/running", json=RUN, headers=headers).json()
+    path = f"/api/running/{record['id']}"
+    updated = client.put(path, json={"avg_heart_rate": 148, "temperature_c": -2.5}, headers=headers)
+    assert updated.status_code == 200
+    assert updated.json()["avg_heart_rate"] == 148
+    assert updated.json()["temperature_c"] == -2.5
+    assert client.put(path, json={"notes": "updated"}, headers=headers).json()["avg_heart_rate"] == 148
+    for invalid in ({"avg_heart_rate": 0}, {"avg_heart_rate": 2147483648}, {"temperature_c": "Infinity"}):
+        assert client.put(path, json=invalid, headers=headers).status_code == 422
+    persisted = client.get(path, headers=headers).json()
+    assert persisted["avg_heart_rate"] == 148 and persisted["temperature_c"] == -2.5
+    cleared = client.put(path, json={"avg_heart_rate": None, "temperature_c": None}, headers=headers)
+    assert cleared.status_code == 200
+    assert cleared.json()["avg_heart_rate"] is None and cleared.json()["temperature_c"] is None
+    persisted = client.get(path, headers=headers).json()
+    assert persisted["avg_heart_rate"] is None and persisted["temperature_c"] is None
+
+
 def test_owner_isolation_and_rejected_shoe_changes(runs):
     client, factory, headers, other, shoes, _ = runs
     record = client.post("/api/running", json={**RUN, "shoe_id": shoes[0]}, headers=headers).json()

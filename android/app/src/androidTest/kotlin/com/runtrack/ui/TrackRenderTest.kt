@@ -69,6 +69,20 @@ class TrackRenderTest {
         capture("run-form-bottom")
     }
 
+    @Test fun serverRunEditAllowsChangingHeartRateAndTemperature() {
+        val run = TrackedRun("1", "2026-11-10T07:00", 32.0, 5.2, heartRate = 148, temperatureC = 22.0)
+        var saved: RunDraft? = null
+        rule.setContent { RunTrackTheme { Surface { RunEditor(run, emptyList(), false, {}, { saved = it }, serverMode = true) } } }
+        rule.onNodeWithTag("heartRate").performScrollTo().assertIsEnabled().performTextReplacement("155")
+        rule.onNodeWithTag("temperature").performScrollTo().assertIsEnabled().performTextReplacement("-3")
+        rule.onNodeWithText("현재는 등록할 때만 입력할 수 있어요.").assertDoesNotExist()
+        rule.onNodeWithTag("save").performClick()
+        rule.runOnIdle {
+            org.junit.Assert.assertEquals("155", saved?.heartRate)
+            org.junit.Assert.assertEquals("-3", saved?.temperature)
+        }
+    }
+
     @Test fun serverShoeWithoutPurchaseDateDoesNotInventOne() {
         val shoe = TrackedShoe("1", "Nike", "Pegasus", "")
         rule.setContent { RunTrackTheme { Surface { ShoeEditor(shoe, false, {}, {}, serverMode = true) } } }

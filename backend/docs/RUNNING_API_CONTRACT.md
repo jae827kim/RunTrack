@@ -98,7 +98,7 @@ skip >= 0, limit은 1~100이다. 마지막 페이지를 넘으면 빈 배열이�
 상세/수정/삭제는 본인 소유이면서 존재하는 ID만 처리하며 나머지는 404다.
 선택한 신발이 없거나 타인 소유여도 404를 반환한다.
 
-PUT은 부분 수정이다. title, description, shoe_id, feeling, notes와
+PUT은 부분 수정이다. title, description, shoe_id, feeling, notes, avg_heart_rate, temperature_c와
 distance_km, duration_minutes, start_time, end_time을 지원한다.
 생략한 값은 유지한다. 명시적 null은 선택 필드만 비우고 필수 거리/시간/시각은
 null을 거부한다. 빈 객체는 기존 값을 유지한다. 변경 후에도 시각 순서를 검사한다.

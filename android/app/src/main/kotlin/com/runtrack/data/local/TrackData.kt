@@ -141,11 +141,9 @@ data class RunDraft(
 private fun String.blankToNull() = trim().takeIf { it.isNotEmpty() }
 fun nonNegative(value: String): Double? = value.trim().toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 }
 fun positive(value: String): Double? = nonNegative(value)?.takeIf { it > 0 }
-/** Server-derived values and read-only metrics must not prevent editing supported fields. */
-fun RunDraft.apiErrors(editing: Boolean = false): Map<String, String> = copy(
-    pace = "", speed = "", calories = "",
-    heartRate = if (editing) "" else heartRate,
-    temperature = if (editing) "" else temperature
+/** Server-derived values must not prevent editing supported fields. */
+fun RunDraft.apiErrors(): Map<String, String> = copy(
+    pace = "", speed = "", calories = ""
 ).errors(wholeMinutesOnly = true)
 
 fun parsePace(value: String): Double? {

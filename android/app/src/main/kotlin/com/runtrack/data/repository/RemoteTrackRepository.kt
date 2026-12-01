@@ -71,7 +71,7 @@ class RemoteTrackRepository(
     override suspend fun deleteShoe(id: String) { shoes.deleteShoe(id.toInt()).requireSuccess() }
 
     override suspend fun saveRun(draft: RunDraft, id: String?) {
-        require(draft.apiErrors(editing = id != null).isEmpty())
+        require(draft.apiErrors().isEmpty())
         val duration = draft.duration.toInt()
         val start = LocalDateTime.parse(draft.startTime).atZone(zone)
         val startText = start.toOffsetDateTime().toString()
@@ -79,10 +79,11 @@ class RemoteTrackRepository(
         if (id == null) runs.createRecord(RunningRecordCreateRequest(
             distanceKm = draft.distance.toFloat(), durationMinutes = duration, startTime = startText, endTime = endText,
             shoeId = draft.shoeId.toIntOrNull(), avgHeartRate = draft.heartRate.toIntOrNull(),
-            temperatureC = draft.temperature.toFloatOrNull(), feeling = draft.rating.blank(), notes = draft.notes.blank()
+            temperatureC = draft.temperature.toDoubleOrNull(), feeling = draft.rating.blank(), notes = draft.notes.blank()
         )).requiredBody()
         else runs.updateRecord(id.toInt(), RunningRecordUpdateRequest(draft.distance.toDouble(), duration,
-            startText, endText, draft.shoeId.toIntOrNull(), draft.rating.blank(), draft.notes.blank())).requiredBody()
+            startText, endText, draft.shoeId.toIntOrNull(), draft.rating.blank(), draft.notes.blank(),
+            draft.heartRate.toIntOrNull(), draft.temperature.toDoubleOrNull())).requiredBody()
     }
 
     override suspend fun deleteRun(id: String) { runs.deleteRecord(id.toInt()).requireSuccess() }
