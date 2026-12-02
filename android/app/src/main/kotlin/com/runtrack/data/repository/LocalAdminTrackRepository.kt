@@ -16,13 +16,13 @@ class LocalAdminTrackRepository(private val store: TrackSnapshotStore) : TrackRe
     override suspend fun finishSession(
         session: ActiveRunSession,
         distanceKm: Double,
-        durationMinutes: Int,
+        durationSeconds: Int,
         notes: String?
     ) {
         require(activeSession?.sessionId == session.sessionId) { "진행 중인 러닝 세션이 없습니다." }
         saveRun(RunDraft(
             startTime = session.startTime,
-            duration = durationMinutes.toString(),
+            duration = (durationSeconds.toDouble() / 60.0).toString(),
             distance = distanceKm.toString(),
             shoeId = session.shoeId.orEmpty(),
             notes = notes.orEmpty()

@@ -7,6 +7,7 @@ data class RunningRecord(
     val description: String? = null,
     val distanceKm: Float,
     val durationMinutes: Int,
+    val durationSeconds: Int? = null,
     val startTime: String,
     val endTime: String,
     val shoeId: Int? = null,
@@ -38,6 +39,7 @@ data class RunningRecordCreateRequest(
     val description: String? = null,
     val distanceKm: Float,
     val durationMinutes: Int,
+    val durationSeconds: Int? = null,
     val startTime: String,
     val endTime: String? = null,
     val shoeId: Int? = null,
@@ -58,6 +60,8 @@ data class RunningStatistics(
     val avgPaceMinPerKm: Float,
     val totalDurationMinutes: Int,
     val avgDurationMinutes: Float,
+    val totalDurationSeconds: Long? = null,
+    val avgDurationSeconds: Float? = null,
     val totalCalories: Float,
     val avgHeartRate: Float? = null,
     val avgElevationGainM: Float? = null
@@ -73,5 +77,6 @@ data class RunningRecordUpdateRequest(
     val feeling: String?,
     val notes: String?,
     val avgHeartRate: Int?,
-    val temperatureC: Double?
+    val temperatureC: Double?,
+    val durationSeconds: Int? = null
 )

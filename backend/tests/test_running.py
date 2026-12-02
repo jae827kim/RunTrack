@@ -48,6 +48,7 @@ def test_complete_record_lifecycle_and_shoe_transfer(runs):
     assert created.status_code == 201
     record = created.json()
     rid = record["id"]
+    assert record["duration_seconds"] == 1800
     assert record["avg_pace_min_per_km"] == 6
     assert record["avg_speed_kmh"] == 10
     assert record["start_time"] == "2026-10-08T00:00:00"
@@ -59,6 +60,7 @@ def test_complete_record_lifecycle_and_shoe_transfer(runs):
                          json={"distance_km": 10, "duration_minutes": 60})
     assert changed.status_code == 200
     assert changed.json()["notes"] == RUN["notes"]
+    assert changed.json()["duration_seconds"] == 3600
     assert totals(factory, shoes[0]) == (10, 1)
     changed = client.put(f"/api/running/{rid}", headers=headers,
                          json={"shoe_id": shoes[1], "notes": None})
@@ -86,6 +88,20 @@ def test_unassigned_run_and_detach_shoe(runs):
     assert client.put(path, json={"shoe_id": None}, headers=headers).status_code == 200
     assert totals(factory, shoes[0]) == (0, 0)
     assert client.delete(path, headers=headers).status_code == 204
+
+
+def test_direct_record_can_be_created_with_seconds(runs):
+    client, _, headers, _, _, _ = runs
+    response = client.post("/api/running", headers=headers, json={
+        "distance_km": 1,
+        "duration_seconds": 220,
+        "start_time": "2026-10-08T09:00:00+09:00",
+    })
+
+    assert response.status_code == 201
+    assert response.json()["duration_seconds"] == 220
+    assert response.json()["duration_minutes"] == 3
+    assert response.json()["end_time"] == "2026-10-08T00:03:40"
 
 
 def test_update_optional_heart_rate_and_temperature(runs):
@@ -127,6 +143,7 @@ def test_owner_isolation_and_rejected_shoe_changes(runs):
 @pytest.mark.parametrize("changes", [
     {"distance_km": 0}, {"distance_km": -1}, {"distance_km": "NaN"},
     {"duration_minutes": 0}, {"duration_minutes": 1.5}, {"duration_minutes": 2147483648},
+    {"duration_seconds": 0}, {"duration_seconds": 1.5}, {"duration_seconds": 2147483648},
     {"end_time": RUN["start_time"]}, {"start_time": "invalid"}, {"shoe_id": 0},
     {"user_id": 2}, {"temperature_c": "Infinity"}, {"avg_heart_rate": -1},
     {"distance_km": 1e-320}, {"distance_km": 1e308},

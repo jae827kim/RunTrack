@@ -84,11 +84,12 @@ class RemoteApiTest {
     @Test fun allPagesAreLoadedAndUtcDatesAndServerShoeTotalsArePreserved() = runBlocking {
         login()
         reply("""[{"id":7,"user_id":1,"brand":"Nike","model":"Pegasus","purchase_date":"2026-11-01T00:00:00","cumulative_km":500.5,"run_count":120,"condition":"good"}]""")
-        fun record(id: Int) = """{"id":$id,"user_id":1,"distance_km":1.0,"duration_minutes":6,"start_time":"2026-11-08T16:30:00","end_time":"2026-11-08T16:36:00","shoe_id":7,"avg_pace_min_per_km":6.0}"""
+        fun record(id: Int) = """{"id":$id,"user_id":1,"distance_km":1.0,"duration_minutes":6,"duration_seconds":220,"start_time":"2026-11-08T16:30:00","end_time":"2026-11-08T16:36:00","shoe_id":7,"avg_pace_min_per_km":6.0}"""
         reply((1..100).joinToString(",", "[", "]") { record(it) }); reply("[${record(101)}]")
         val data = repository.load()
         assertEquals(101, data.runs.size)
         assertEquals("2026-11-09T01:30", data.runs.first().startTime)
+        assertEquals(220 / 60.0, data.runs.first().durationMinutes, 0.0)
         assertEquals(101.0, data.weekSummary(LocalDate.of(2026,11,9)).distanceKm, 0.0)
         assertEquals(500.5, data.shoeDistance(data.shoes.single()), 0.0)
         assertEquals(120, data.shoeRunCount(data.shoes.single()))
@@ -109,14 +110,15 @@ class RemoteApiTest {
         assertEquals("2026-11-10T09:00", session.startTime)
         assertEquals("7", session.shoeId)
 
-        reply("""{"id":44,"user_id":1,"distance_km":5.2,"duration_minutes":32,"start_time":"2026-11-10T00:00:00","end_time":"2026-11-10T00:32:00","shoe_id":7,"created_at":"2026-11-10T00:32:00","updated_at":"2026-11-10T00:32:00"}""")
-        repository.finishSession(session, 5.2, 32, "저녁 러닝")
+        reply("""{"id":44,"user_id":1,"distance_km":5.2,"duration_minutes":3,"duration_seconds":220,"start_time":"2026-11-10T00:00:00","end_time":"2026-11-10T00:03:40","shoe_id":7,"created_at":"2026-11-10T00:03:40","updated_at":"2026-11-10T00:03:40"}""")
+        repository.finishSession(session, 5.2, 220, "저녁 러닝")
         val end = request()
         assertEquals("POST", end.method)
         assertEquals("/api/running/session-123/end", end.path)
         val body = JsonParser.parseString(end.body.readUtf8()).asJsonObject
         assertEquals(5.2, body.get("distance_km").asDouble, 0.00001)
-        assertEquals(32, body.get("duration_minutes").asInt)
+        assertEquals(220, body.get("duration_seconds").asInt)
+        assertEquals(3, body.get("duration_minutes").asInt)
         assertTrue(body.get("end_time").isJsonNull)
         assertEquals("저녁 러닝", body.get("notes").asString)
     }
@@ -145,10 +147,13 @@ class RemoteApiTest {
         assertFalse(json.has("calories_burned"))
     }
 
-    @Test fun fractionalMinutesAreRejectedBeforeAnyHttpRequest() = runBlocking {
-        try { repository.saveRun(RunDraft(duration = "3.5", distance = "1"), null); fail("Expected validation") }
-        catch (_: IllegalArgumentException) { }
-        assertEquals(0, server.requestCount)
+    @Test fun preciseDurationIsSentInSecondsForRecordCreation() = runBlocking {
+        login(); reply("{}", 201)
+        repository.saveRun(RunDraft(startTime = "2026-11-10T07:00", duration = "3:40", distance = "1"), null)
+        val body = JsonParser.parseString(request().body.readUtf8()).asJsonObject
+        assertEquals(220, body.get("duration_seconds").asInt)
+        assertEquals(3, body.get("duration_minutes").asInt)
+        assertEquals("2026-11-10T07:03:40+09:00", body.get("end_time").asString)
     }
 
     @Test fun newShoeUsesTheCreateEndpointAndDefaultCondition() = runBlocking {
@@ -173,6 +178,7 @@ class RemoteApiTest {
         repository.saveRun(RunDraft(duration = "32", distance = "5.2", pace = "0:00", calories = "-1",
             heartRate = "148", temperature = "-2.5"), "3")
         val json = JsonParser.parseString(request().body.readUtf8()).asJsonObject
+        assertEquals(1920, json.get("duration_seconds").asInt)
         assertEquals(32, json.get("duration_minutes").asInt)
         assertEquals(148, json.get("avg_heart_rate").asInt)
         assertEquals(-2.5, json.get("temperature_c").asDouble, 0.00001)

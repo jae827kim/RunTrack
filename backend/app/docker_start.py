@@ -7,6 +7,7 @@ from sqlalchemy.exc import SQLAlchemyError
 import app.models  # noqa: F401 - registers every model with Base
 from app.config import settings
 from app.database import Base, engine
+from app.migrate_running_duration import migrate_duration_seconds
 
 
 def main():
@@ -34,6 +35,7 @@ def main():
                 f"Database has existing tables but is missing: {names}. "
                 "Back up the database and apply the existing migration manually."
             )
+        migrate_duration_seconds(engine)
     except SQLAlchemyError:
         raise SystemExit("Database schema check or initialization failed; check db logs") from None
 

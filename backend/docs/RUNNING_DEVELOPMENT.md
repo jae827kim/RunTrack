@@ -13,6 +13,7 @@ README의 start/end를 기본 저장 흐름으로 구현했다. 시작은 runnin
 - app/models/running_record.py: PM의 기존 모델 유지.
 - app/models/running_session.py: 진행 중 세션, 완료 기록 연결, 종료 요청 해시.
 - app/migrate_running_sessions.py: 기존 DB에 세션 테이블만 추가하는 명령.
+- app/migrate_running_duration.py: 기존 러닝 시간에 초 단위 컬럼을 추가하고 기존 분 값을 변환하는 명령.
 - tests/test_running.py: CRUD·소유권·통계·rollback 검증.
 - tests/test_running_sessions.py: 시작/종료, 재전송, 소유권, 원자성 검증.
 - tests/test_running_scaffold.py: 인증 및 조회 입력 검증.
@@ -24,7 +25,7 @@ get_current_user로 인증한 사용자 ID를 서비스에 전달한다.
 ## 후속 확장
 
 1. 세션 취소·만료 정책.
-2. 분 단위 정수에서 초 단위로 확장 여부, 일시정지 시간 처리.
+2. 초 단위 러닝 시간 저장과 표시를 구현했다. 일시정지 시간 처리는 별도 과제다.
 3. 보조 POST의 중복 방지 식별자. start/end는 세션 ID로 중복 종료를 방지한다.
 
 목록은 skip >= 0, 1 <= limit <= 100이며 상세 ID는 양수다.

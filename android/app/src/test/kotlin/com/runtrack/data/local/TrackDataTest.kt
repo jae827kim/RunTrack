@@ -22,6 +22,14 @@ class TrackDataTest {
         assertNull(run.rating); assertNull(run.shoeId); assertNull(run.paceMinutesPerKm)
         assertEquals(32.0 / 5.2, run.effectivePace, 0.00001)
     }
+    @Test fun durationInputAndDisplayPreserveSeconds() {
+        val run = RunDraft(duration = "3:40", distance = "1").toRun(emptyList(), "run")
+        assertEquals(220.0 / 60, run.durationMinutes, 0.00001)
+        assertEquals("3:40", RunDraft.from(run).duration)
+        assertEquals("3분 40초", durationText(run.durationMinutes))
+        assertNull(parseDurationSeconds("3:60"))
+        assertEquals(220, parseDurationSeconds("3.6666667"))
+    }
     @Test fun optionalMetricsPersistWhenEntered() {
         val draft = RunDraft(duration = "32", distance = "5.2", pace = "6:09", heartRate = "145",
             calories = "320", speed = "9.75", rating = "great", temperature = "-2", notes = "가벼운 러닝")

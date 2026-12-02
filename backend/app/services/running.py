@@ -61,7 +61,7 @@ class RunningService:
             if session is None:
                 raise HTTPException(404, "Running session not found")
             end_time = request.end_time or (
-                session.start_time + timedelta(minutes=request.duration_minutes)
+                session.start_time + timedelta(seconds=request.duration_seconds)
             )
             if end_time <= session.start_time:
                 raise HTTPException(422, "end_time must be after start_time")
@@ -69,10 +69,13 @@ class RunningService:
             fingerprint = sha256(
                 normalized_request.model_dump_json().encode("utf-8")
             ).hexdigest()
+            legacy_fingerprint = sha256(
+                normalized_request.model_dump_json(exclude={"duration_seconds"}).encode("utf-8")
+            ).hexdigest()
             if session.completed_at is not None:
                 if session.record_id is None:
                     raise HTTPException(410, "Completed running record was deleted")
-                if fingerprint != session.completion_hash:
+                if session.completion_hash not in (fingerprint, legacy_fingerprint):
                     raise HTTPException(409, "Session already ended with different data")
                 record = self.get_record(session.record_id)
                 self.db.commit()
@@ -138,8 +141,8 @@ class RunningService:
 
     @staticmethod
     def _metrics(record):
-        record.avg_pace_min_per_km = record.duration_minutes / record.distance_km
-        record.avg_speed_kmh = record.distance_km * 60 / record.duration_minutes
+        record.avg_pace_min_per_km = record.duration_seconds / 60 / record.distance_km
+        record.avg_speed_kmh = record.distance_km * 3600 / record.duration_seconds
         if not isfinite(record.avg_pace_min_per_km) or not isfinite(record.avg_speed_kmh):
             raise HTTPException(422, "Distance and duration exceed the supported numeric range")
 
@@ -213,16 +216,19 @@ class RunningService:
     @staticmethod
     def _statistics(records):
         distance = sum(record.distance_km for record in records)
-        duration = sum(record.duration_minutes for record in records)
+        duration_seconds = sum(record.duration_seconds for record in records)
+        legacy_duration_minutes = sum(record.duration_minutes for record in records)
         count = len(records)
         heart_rates = [r.avg_heart_rate for r in records if r.avg_heart_rate is not None]
         elevations = [r.elevation_gain_m for r in records if r.elevation_gain_m is not None]
         return RunningStatistics(
             total_distance_km=distance, total_runs=count,
             avg_distance_km=distance / count if count else 0,
-            avg_pace_min_per_km=duration / distance if distance else 0,
-            total_duration_minutes=duration,
-            avg_duration_minutes=duration / count if count else 0,
+            avg_pace_min_per_km=duration_seconds / 60 / distance if distance else 0,
+            total_duration_minutes=legacy_duration_minutes,
+            avg_duration_minutes=legacy_duration_minutes / count if count else 0,
+            total_duration_seconds=duration_seconds,
+            avg_duration_seconds=duration_seconds / count if count else 0,
             total_calories=sum(r.calories_burned or 0 for r in records),
             avg_heart_rate=sum(heart_rates) / len(heart_rates) if heart_rates else None,
             avg_elevation_gain_m=sum(elevations) / len(elevations) if elevations else None,

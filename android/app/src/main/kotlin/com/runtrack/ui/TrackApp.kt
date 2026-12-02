@@ -126,8 +126,8 @@ fun TrackApp(vm: TrackViewModel = viewModel(), onLogout: (() -> Unit)? = null, i
             hasGaps = runningLocation?.route?.hasGaps == true,
             busy = state.saving,
             onDismiss = { finishSessionId = null },
-            onConfirm = { distanceKm, notes ->
-                vm.finishSession(distanceKm, elapsedMinutes(it.startTime), notes) { finishSessionId = null }
+            onConfirm = { distanceKm, durationSeconds, notes ->
+                vm.finishSession(distanceKm, durationSeconds, notes) { finishSessionId = null }
             }
         )
     }
@@ -198,7 +198,7 @@ internal fun HomeScreen(
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                WeeklyMetric("총 러닝 시간", "${number(summary.durationMinutes)} 분", Icons.Outlined.Schedule,
+                WeeklyMetric("총 러닝 시간", durationText(summary.durationMinutes), Icons.Outlined.Schedule,
                     Modifier.weight(1f).testTag("weekDuration"))
                 WeeklyMetric("평균 페이스", "${paceText(summary.pace)} /km", Icons.Outlined.Timer,
                     Modifier.weight(1f).testTag("weekPace"))
@@ -216,7 +216,7 @@ internal fun HomeScreen(
                             style = MaterialTheme.typography.bodySmall, color = RunTrackColors.Muted)
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("${distance(run.distanceKm)} km", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            Text("${number(run.durationMinutes)}분", style = MaterialTheme.typography.bodyMedium, color = RunTrackColors.Muted)
+                            Text(durationText(run.durationMinutes), style = MaterialTheme.typography.bodyMedium, color = RunTrackColors.Muted)
                             Text("·", color = RunTrackColors.Muted)
                             Text("${paceText(run.effectivePace)} /km", style = MaterialTheme.typography.bodyMedium, color = RunTrackColors.Muted)
                         }
@@ -303,7 +303,7 @@ private fun FinishRunningDialog(
     hasGaps: Boolean,
     busy: Boolean,
     onDismiss: () -> Unit,
-    onConfirm: (Double, String?) -> Unit
+    onConfirm: (Double, Int, String?) -> Unit
 ) {
     var distance by remember { mutableStateOf(
         if (measuredDistanceMeters >= 0.1) "%.4f".format(Locale.US, measuredDistanceMeters / 1000.0) else ""
@@ -317,14 +317,14 @@ private fun FinishRunningDialog(
             now = LocalDateTime.now()
         }
     }
-    val durationMinutes = Duration.between(LocalDateTime.parse(startTime), now).toMinutes()
+    val durationSeconds = Duration.between(LocalDateTime.parse(startTime), now).seconds
         .coerceIn(1, Int.MAX_VALUE.toLong()).toInt()
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         title = { Text("러닝 종료") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("러닝 시간: ${durationMinutes}분")
+                Text("러닝 시간: ${durationText(durationSeconds / 60.0)}")
                 if (hasGaps) Text("GPS가 끊긴 구간은 빠져 있어요. 거리를 확인해 주세요.", color = MaterialTheme.colorScheme.error)
                 OutlinedTextField(
                     value = distance,
@@ -352,19 +352,13 @@ private fun FinishRunningDialog(
                 onClick = {
                     val parsedDistance = distance.trim().toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 }
                     if (parsedDistance == null) distanceError = true
-                    else onConfirm(parsedDistance, notes.trim().takeIf { it.isNotEmpty() })
+                    else onConfirm(parsedDistance, durationSeconds, notes.trim().takeIf { it.isNotEmpty() })
                 }
             ) { Text("기록 저장") }
         },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("취소") } }
     )
 }
-
-private fun elapsedMinutes(startTime: String): Int = Duration
-    .between(LocalDateTime.parse(startTime), LocalDateTime.now())
-    .toMinutes()
-    .coerceIn(1, Int.MAX_VALUE.toLong())
-    .toInt()
 
 @Composable
 private fun WeeklySparkline(data: TrackSnapshot, modifier: Modifier) {
@@ -422,7 +416,7 @@ internal fun RunningScreen(data: TrackSnapshot, add: () -> Unit, edit: (String) 
                     }
                     Text("${distance(run.distanceKm)} km", style = MaterialTheme.typography.headlineLarge)
                     Row(Modifier.fillMaxWidth()) {
-                        MetricCaption("러닝 시간", "${number(run.durationMinutes)}분", Modifier.weight(1f), Icons.Outlined.Schedule)
+                        MetricCaption("러닝 시간", durationText(run.durationMinutes), Modifier.weight(1f), Icons.Outlined.Schedule)
                         MetricCaption("페이스", "${paceText(run.effectivePace)} /km", Modifier.weight(1f), Icons.Outlined.Timer)
                     }
                     run.shoeName?.let {

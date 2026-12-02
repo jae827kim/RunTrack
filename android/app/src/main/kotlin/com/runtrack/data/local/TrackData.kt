@@ -8,6 +8,7 @@ import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 import java.util.UUID
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 data class TrackedShoe(
     val id: String,
@@ -108,11 +109,10 @@ data class RunDraft(
     val heartRate: String = "", val calories: String = "", val shoeId: String = "",
     val speed: String = "", val rating: String = "", val temperature: String = "", val notes: String = ""
 ) : Serializable {
-    fun errors(wholeMinutesOnly: Boolean = false): Map<String, String> = buildMap {
+    fun errors(): Map<String, String> = buildMap {
         if (runCatching { LocalDateTime.parse(startTime) }.isFailure) put("startTime", "시작 날짜와 시간을 선택해 주세요.")
-        if (positive(duration) == null) put("duration", "0보다 큰 러닝 시간을 입력해 주세요.")
-        else if (wholeMinutesOnly && duration.toIntOrNull()?.let { it > 0 } != true)
-            put("duration", "러닝 시간은 1 이상의 정수(분)로 입력해 주세요.")
+        if (parseDurationSeconds(duration) == null)
+            put("duration", "러닝 시간은 분 또는 분:초 형식으로 입력해 주세요.")
         if (positive(distance) == null) put("distance", "0보다 큰 거리를 입력해 주세요.")
         if (pace.isNotBlank() && parsePace(pace) == null) put("pace", "6:09 또는 6.15 형식으로 입력해 주세요.")
         if (heartRate.isNotBlank() && (heartRate.toIntOrNull() == null || heartRate.toIntOrNull()!! <= 0)) put("heartRate", "0보다 큰 정수를 입력해 주세요.")
@@ -125,13 +125,13 @@ data class RunDraft(
         require(errors().isEmpty())
         val shoe = shoes.find { it.id == shoeId }
         require(shoeId.isBlank() || shoe != null) { "선택한 신발을 찾을 수 없습니다." }
-        return TrackedRun(id, startTime, positive(duration)!!, positive(distance)!!,
+        return TrackedRun(id, startTime, requireNotNull(parseDurationSeconds(duration)) / 60.0, positive(distance)!!,
             parsePace(pace), heartRate.toIntOrNull(), nonNegative(calories), shoe?.id, shoe?.displayName,
             positive(speed), rating.blankToNull(), temperature.toDoubleOrNull(), notes.blankToNull())
     }
     companion object {
         val ratings = listOf("great", "good", "bad", "easy", "hard")
-        fun from(run: TrackedRun) = RunDraft(run.startTime, number(run.durationMinutes), number(run.distanceKm),
+        fun from(run: TrackedRun) = RunDraft(run.startTime, durationInputText(run.durationMinutes), number(run.distanceKm),
             run.paceMinutesPerKm?.let(::paceText).orEmpty(), run.heartRate?.toString().orEmpty(),
             run.calories?.let(::number).orEmpty(), run.shoeId.orEmpty(), run.averageSpeedKmh?.let(::number).orEmpty(),
             run.rating.orEmpty(), run.temperatureC?.let(::number).orEmpty(), run.notes.orEmpty())
@@ -141,10 +141,44 @@ data class RunDraft(
 private fun String.blankToNull() = trim().takeIf { it.isNotEmpty() }
 fun nonNegative(value: String): Double? = value.trim().toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 }
 fun positive(value: String): Double? = nonNegative(value)?.takeIf { it > 0 }
-/** Server-derived values must not prevent editing supported fields. */
-fun RunDraft.apiErrors(): Map<String, String> = copy(
-    pace = "", speed = "", calories = ""
-).errors(wholeMinutesOnly = true)
+fun RunDraft.apiErrors(): Map<String, String> = copy(pace = "", speed = "", calories = "").errors()
+
+fun parseDurationSeconds(value: String): Int? {
+    val trimmed = value.trim()
+    val seconds = if (':' in trimmed) {
+        val parts = trimmed.split(':')
+        if (parts.size != 2) return null
+        val minutes = parts[0].toLongOrNull() ?: return null
+        val remainder = parts[1].toIntOrNull() ?: return null
+        if (minutes < 0 || remainder !in 0..59) return null
+        minutes * 60 + remainder
+    } else {
+        val minutes = positive(trimmed) ?: return null
+        (minutes * 60).roundToLong()
+    }
+    return seconds.takeIf { it in 1L..Int.MAX_VALUE.toLong() }?.toInt()
+}
+
+fun durationText(durationMinutes: Double): String {
+    if (!durationMinutes.isFinite() || durationMinutes <= 0) return "0초"
+    val totalSeconds = (durationMinutes * 60).roundToLong().coerceAtLeast(0)
+    val hours = totalSeconds / 3600
+    val minutes = totalSeconds / 60 % 60
+    val seconds = totalSeconds % 60
+    return when {
+        hours > 0 -> "%d시간 %02d분 %02d초".format(Locale.US, hours, minutes, seconds)
+        minutes > 0 && seconds > 0 -> "${minutes}분 ${seconds}초"
+        minutes > 0 -> "${minutes}분"
+        else -> "${seconds}초"
+    }
+}
+
+private fun durationInputText(durationMinutes: Double): String {
+    val totalSeconds = (durationMinutes * 60).roundToLong().coerceAtLeast(0)
+    val minutes = totalSeconds / 60
+    val seconds = totalSeconds % 60
+    return if (seconds == 0L) minutes.toString() else "%d:%02d".format(Locale.US, minutes, seconds)
+}
 
 fun parsePace(value: String): Double? {
     val parts = value.trim().split(':')

@@ -36,7 +36,7 @@ $env:DATABASE_URL = 'sqlite:///' + $databasePath
 $env:DEBUG = 'False'
 Push-Location (Join-Path $projectRoot 'backend')
 try {
-    & $pythonExe -c 'import app.models; from app.database import Base, engine; Base.metadata.create_all(bind=engine)'
+    & $pythonExe -c 'import app.models; from app.database import Base, engine; from app.migrate_running_duration import migrate_duration_seconds; Base.metadata.create_all(bind=engine); migrate_duration_seconds(engine)'
     if ($LASTEXITCODE -ne 0) { throw 'Local DB initialization failed.' }
     Write-Host "RunTrack local development API: http://127.0.0.1:$Port/docs"
     Write-Host 'Android Emulator base URL: http://10.0.2.2:8000/ (adjust if port changed)'

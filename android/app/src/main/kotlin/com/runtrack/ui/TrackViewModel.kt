@@ -57,11 +57,11 @@ class TrackViewModel(
         }
     }
 
-    fun finishSession(distanceKm: Double, durationMinutes: Int, notes: String?, done: () -> Unit) {
+    fun finishSession(distanceKm: Double, durationSeconds: Int, notes: String?, done: () -> Unit) {
         val session = mutable.value.activeSession ?: return
-        if (!distanceKm.isFinite() || distanceKm <= 0 || durationMinutes <= 0) return
+        if (!distanceKm.isFinite() || distanceKm <= 0 || durationSeconds <= 0) return
         change(done) {
-            repository.finishSession(session, distanceKm, durationMinutes, notes)
+            repository.finishSession(session, distanceKm, durationSeconds, notes)
             mutable.value = mutable.value.copy(activeSession = null)
         }
     }

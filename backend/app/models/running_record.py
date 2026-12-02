@@ -21,6 +21,7 @@ class RunningRecord(Base):
     # 거리/시간
     distance_km = Column(Float, nullable=False)
     duration_minutes = Column(Integer, nullable=False)
+    duration_seconds = Column(Integer, nullable=False)
     start_time = Column(DateTime, nullable=False)
     end_time = Column(DateTime, nullable=False)
     

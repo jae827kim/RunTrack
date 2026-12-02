@@ -23,7 +23,7 @@ class TrackViewModelSessionTest {
             val repository = object : TrackRepository {
                 override suspend fun load() = TrackSnapshot()
                 override suspend fun startSession(shoeId: String?) = ActiveRunSession("run-1", "2026-01-01T10:00")
-                override suspend fun finishSession(session: ActiveRunSession, distanceKm: Double, durationMinutes: Int, notes: String?) = Unit
+                override suspend fun finishSession(session: ActiveRunSession, distanceKm: Double, durationSeconds: Int, notes: String?) = Unit
                 override suspend fun saveShoe(draft: ShoeDraft, id: String?) = Unit
                 override suspend fun deleteShoe(id: String) = Unit
                 override suspend fun saveRun(draft: RunDraft, id: String?) = Unit

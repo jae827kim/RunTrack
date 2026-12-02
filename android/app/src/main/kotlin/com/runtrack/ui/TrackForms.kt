@@ -83,7 +83,8 @@ fun RunEditor(run: TrackedRun?, shoes: List<TrackedShoe>, busy: Boolean, close: 
                 }, initial.hour, initial.minute, true).show()
             }
         }
-        FormField(if (serverMode) "러닝 시간 (정수 분) *" else "러닝 시간 (분) *", draft.duration, { draft = draft.copy(duration = it) }, "예: 32", "duration", errors["duration"], if (serverMode) KeyboardType.Number else KeyboardType.Decimal)
+        FormField("러닝 시간 (분 또는 분:초) *", draft.duration, { draft = draft.copy(duration = it) },
+            "예: 32 또는 3:40", "duration", errors["duration"], KeyboardType.Ascii)
         FormField("거리 (km) *", draft.distance, { draft = draft.copy(distance = it) }, "예: 5.2", "runDistance", errors["distance"], KeyboardType.Decimal)
         }
         FormSection("러닝 상세") {

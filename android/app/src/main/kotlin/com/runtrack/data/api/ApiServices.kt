@@ -38,6 +38,7 @@ interface ShoeService {
 
 data class RunningSessionEndRequest(
     @SerializedName("distance_km") val distanceKm: Float,
+    @SerializedName("duration_seconds") val durationSeconds: Int,
     @SerializedName("duration_minutes") val durationMinutes: Int,
     @SerializedName("end_time") val endTime: String? = null,
     val notes: String? = null,

@@ -1,5 +1,6 @@
 """README start/end lifecycle and atomic, repeatable finalization."""
 from datetime import datetime, timedelta, timezone
+from hashlib import sha256
 
 import pytest
 from sqlalchemy import create_engine, func, inspect, select
@@ -88,6 +89,51 @@ def test_end_calculates_end_time_and_accepts_equivalent_retry(runs):
     assert retry.json() == record
 
 
+def test_end_preserves_elapsed_seconds_in_record_and_metrics(runs):
+    client, factory, headers, _, _, _ = runs
+    session = client.post("/api/running/start", json=START, headers=headers).json()
+    response = client.post(
+        f"/api/running/{session['session_id']}/end",
+        json={"distance_km": 1, "duration_seconds": 220},
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+    record = response.json()
+    assert record["duration_seconds"] == 220
+    assert record["duration_minutes"] == 3
+    assert record["end_time"] == "2026-10-08T00:03:40"
+    assert record["avg_pace_min_per_km"] == pytest.approx(220 / 60)
+    assert record["avg_speed_kmh"] == pytest.approx(3600 / 220)
+    stats = client.get("/api/running/statistics/summary", headers=headers).json()
+    assert stats["total_duration_seconds"] == 220
+    assert stats["total_duration_minutes"] == 3
+    assert stats["avg_pace_min_per_km"] == pytest.approx(220 / 60)
+    with factory() as db:
+        saved = db.get(RunningRecord, record["id"])
+        assert saved.duration_seconds == 220
+
+
+def test_completed_session_accepts_legacy_minute_retry_hash(runs):
+    client, factory, headers, _, _, _ = runs
+    session = client.post("/api/running/start", json=START, headers=headers).json()
+    path = f"/api/running/{session['session_id']}/end"
+    record = client.post(path, json=END, headers=headers).json()
+    legacy_request = RunningSessionEnd(**END)
+    legacy_hash = sha256(
+        legacy_request.model_dump_json(exclude={"duration_seconds"}).encode("utf-8")
+    ).hexdigest()
+
+    with factory() as db:
+        stored = db.get(RunningSession, session["session_id"])
+        stored.completion_hash = legacy_hash
+        db.commit()
+
+    retry = client.post(path, json=END, headers=headers)
+    assert retry.status_code == 200
+    assert retry.json() == record
+
+
 def test_active_session_conflict_and_owner_checks(runs):
     client, factory, headers, other, shoes, _ = runs
     for shoe_id in (shoes[2], 2147483647):
@@ -104,6 +150,7 @@ def test_active_session_conflict_and_owner_checks(runs):
 
 @pytest.mark.parametrize("payload", [
     {}, {**END, "distance_km": 0}, {**END, "duration_minutes": 0},
+    {**END, "duration_seconds": 0}, {**END, "duration_seconds": 220.5},
     {**END, "end_time": START["start_time"]}, {**END, "user_id": 2},
     {**END, "shoe_id": 1}, {**END, "distance_km": "NaN"},
 ])
@@ -184,7 +231,7 @@ def test_additive_migration_preserves_records_and_enforces_active_uniqueness():
                 id=1, username="existing", email="existing@example.com", hashed_password="unused",
             ))
             conn.execute(RunningRecord.__table__.insert().values(
-                id=1, user_id=1, distance_km=5, duration_minutes=30,
+                id=1, user_id=1, distance_km=5, duration_minutes=30, duration_seconds=1800,
                 start_time=datetime(2026, 10, 8, 0), end_time=datetime(2026, 10, 8, 0, 30),
             ))
         before = inspect(engine).get_columns("running_records")

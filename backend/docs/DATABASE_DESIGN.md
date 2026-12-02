@@ -137,7 +137,8 @@ id  | user_id | brand | model             | size | cumulative_km | run_count | c
 | `user_id` | INTEGER | NOT NULL, FK → user(id) | 기록한 사용자 |
 | `shoe_id` | INTEGER | NULL, FK → shoe(id) | 사용한 신발 (선택사항) |
 | `distance_km` | DECIMAL(6,2) | NOT NULL | 러닝 거리 (km) |
-| `duration_minutes` | INTEGER | NOT NULL | 러닝 시간 (분) |
+| `duration_minutes` | INTEGER | NOT NULL | 이전 앱 호환용 러닝 시간 (분) |
+| `duration_seconds` | INTEGER | NOT NULL | 정확한 러닝 시간 (초) |
 | `date` | DATE | NOT NULL | 러닝 날짜 |
 | `temperature` | DECIMAL(4,1) | NULL | 기온 (섭씨) |
 | `humidity` | INTEGER | NULL | 습도 (%) - 0~100 |
@@ -162,8 +163,8 @@ CREATE INDEX idx_running_record_shoe_id ON running_record(shoe_id);
 ```
 
 **계산 필드** (데이터베이스에 저장하지 않음, 필요 시 계산):
-- `pace` = duration_minutes / distance_km (분/km)
-- `speed` = distance_km / (duration_minutes / 60) (km/h)
+- `pace` = duration_seconds / 60 / distance_km (분/km)
+- `speed` = distance_km * 3600 / duration_seconds (km/h)
 
 **예시 데이터**:
 ```
@@ -256,7 +257,7 @@ SELECT SUM(distance_km) FROM running_record WHERE user_id = 1;
 SELECT 
   DATE_TRUNC('week', date) AS week,
   SUM(distance_km) AS weekly_distance,
-  AVG(duration_minutes / distance_km) AS avg_pace
+  AVG(duration_seconds / 60.0 / distance_km) AS avg_pace
 FROM running_record
 WHERE user_id = 1 AND date BETWEEN '2026-09-01' AND '2026-09-30'
 GROUP BY week;
@@ -354,7 +355,7 @@ ALTER TABLE running_record ADD CONSTRAINT positive_distance
 CHECK (distance_km > 0);
 
 ALTER TABLE running_record ADD CONSTRAINT positive_duration
-CHECK (duration_minutes > 0);
+CHECK (duration_seconds > 0);
 
 ALTER TABLE running_record ADD CONSTRAINT valid_humidity
 CHECK (humidity >= 0 AND humidity <= 100);
@@ -443,6 +444,7 @@ CREATE TABLE running_record (
     shoe_id INTEGER REFERENCES shoe(id) ON DELETE SET NULL,
     distance_km DECIMAL(6, 2) NOT NULL,
     duration_minutes INTEGER NOT NULL,
+    duration_seconds INTEGER NOT NULL,
     date DATE NOT NULL,
     temperature DECIMAL(4, 1),
     humidity INTEGER,
@@ -466,7 +468,7 @@ ADD CONSTRAINT positive_km CHECK (cumulative_km >= 0);
 
 ALTER TABLE running_record 
 ADD CONSTRAINT positive_distance CHECK (distance_km > 0),
-ADD CONSTRAINT positive_duration CHECK (duration_minutes > 0),
+ADD CONSTRAINT positive_duration CHECK (duration_seconds > 0),
 ADD CONSTRAINT valid_humidity CHECK (humidity IS NULL OR (humidity >= 0 AND humidity <= 100));
 ```
 

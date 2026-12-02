@@ -8,7 +8,7 @@ import java.time.*
 interface TrackRepository {
     suspend fun load(): TrackSnapshot
     suspend fun startSession(shoeId: String?): ActiveRunSession
-    suspend fun finishSession(session: ActiveRunSession, distanceKm: Double, durationMinutes: Int, notes: String?)
+    suspend fun finishSession(session: ActiveRunSession, distanceKm: Double, durationSeconds: Int, notes: String?)
     suspend fun saveShoe(draft: ShoeDraft, id: String?)
     suspend fun deleteShoe(id: String)
     suspend fun saveRun(draft: RunDraft, id: String?)
@@ -30,11 +30,14 @@ class RemoteTrackRepository(
     override suspend fun finishSession(
         session: ActiveRunSession,
         distanceKm: Double,
-        durationMinutes: Int,
+        durationSeconds: Int,
         notes: String?
     ) {
         runs.endRunning(session.sessionId, RunningSessionEndRequest(
-            distanceKm = distanceKm.toFloat(), durationMinutes = durationMinutes, notes = notes
+            distanceKm = distanceKm.toFloat(),
+            durationSeconds = durationSeconds,
+            durationMinutes = maxOf(1, durationSeconds / 60),
+            notes = notes
         )).requiredBody()
     }
 
@@ -53,7 +56,8 @@ class RemoteTrackRepository(
                 serverDistanceKm = shoe.cumulativeKm.toDouble(), serverRunCount = shoe.runCount)
         }, runs = records.map { record ->
             TrackedRun(record.id.toString(), localDateTime(record.startTime, zone).toString(),
-                record.durationMinutes.toDouble(), record.distanceKm.toDouble(), record.avgPaceMinPerKm?.toDouble(),
+                (record.durationSeconds?.toDouble() ?: record.durationMinutes * 60.0) / 60.0,
+                record.distanceKm.toDouble(), record.avgPaceMinPerKm?.toDouble(),
                 record.avgHeartRate, record.caloriesBurned?.toDouble(), record.shoeId?.toString(), names[record.shoeId],
                 record.avgSpeedKmh?.toDouble(), record.feeling, record.temperatureC?.toDouble(), record.notes)
         })
@@ -72,18 +76,29 @@ class RemoteTrackRepository(
 
     override suspend fun saveRun(draft: RunDraft, id: String?) {
         require(draft.apiErrors().isEmpty())
-        val duration = draft.duration.toInt()
+        val durationSeconds = requireNotNull(parseDurationSeconds(draft.duration))
+        val durationMinutes = maxOf(1, durationSeconds / 60)
         val start = LocalDateTime.parse(draft.startTime).atZone(zone)
         val startText = start.toOffsetDateTime().toString()
-        val endText = start.plusMinutes(duration.toLong()).toOffsetDateTime().toString()
+        val endText = start.plusSeconds(durationSeconds.toLong()).toOffsetDateTime().toString()
         if (id == null) runs.createRecord(RunningRecordCreateRequest(
-            distanceKm = draft.distance.toFloat(), durationMinutes = duration, startTime = startText, endTime = endText,
+            distanceKm = draft.distance.toFloat(), durationMinutes = durationMinutes, durationSeconds = durationSeconds,
+            startTime = startText, endTime = endText,
             shoeId = draft.shoeId.toIntOrNull(), avgHeartRate = draft.heartRate.toIntOrNull(),
             temperatureC = draft.temperature.toDoubleOrNull(), feeling = draft.rating.blank(), notes = draft.notes.blank()
         )).requiredBody()
-        else runs.updateRecord(id.toInt(), RunningRecordUpdateRequest(draft.distance.toDouble(), duration,
-            startText, endText, draft.shoeId.toIntOrNull(), draft.rating.blank(), draft.notes.blank(),
-            draft.heartRate.toIntOrNull(), draft.temperature.toDoubleOrNull())).requiredBody()
+        else runs.updateRecord(id.toInt(), RunningRecordUpdateRequest(
+            distanceKm = draft.distance.toDouble(),
+            durationMinutes = durationMinutes,
+            startTime = startText,
+            endTime = endText,
+            shoeId = draft.shoeId.toIntOrNull(),
+            feeling = draft.rating.blank(),
+            notes = draft.notes.blank(),
+            avgHeartRate = draft.heartRate.toIntOrNull(),
+            temperatureC = draft.temperature.toDoubleOrNull(),
+            durationSeconds = durationSeconds
+        )).requiredBody()
     }
 
     override suspend fun deleteRun(id: String) { runs.deleteRecord(id.toInt()).requireSuccess() }
